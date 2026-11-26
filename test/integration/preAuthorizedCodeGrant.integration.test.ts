@@ -1,20 +1,22 @@
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
 const mockConsumePreAuthorizedCode = vi.fn();
-const mockCalculateJwkThumbprint = vi.fn();
 
 vi.mock('../../src/services/preAuthorizedCodeService', () => ({
   consumePreAuthorizedCode: mockConsumePreAuthorizedCode,
 }));
 
-vi.mock('jose', async () => {
-  const actual = await vi.importActual<typeof import('jose')>('jose');
-  return {
-    ...actual,
-    calculateJwkThumbprint: mockCalculateJwkThumbprint,
-  };
-});
+async function createProof(htu: string) {
+  const { privateKey, publicKey } = await generateKeyPair('ES256');
+
+  return new SignJWT({ htm: 'POST', htu })
+    .setProtectedHeader({ alg: 'ES256', typ: 'dpop+jwt', jwk: await exportJWK(publicKey) })
+    .setJti(crypto.randomUUID())
+    .setIssuedAt()
+    .sign(privateKey);
+}
 
 describe('pre-authorized code grant', () => {
   const originalEnv = process.env;
@@ -23,6 +25,8 @@ describe('pre-authorized code grant', () => {
     vi.resetModules();
     process.env = {
       ...originalEnv,
+      SERVICE_URL: 'http://as.example.test',
+      BASE_PATH: '',
       PRE_AUTHORIZED_CREDENTIAL_ISSUANCE: 'true',
       PRE_AUTHORIZED_CODE_API_URL: 'http://issuer.test',
       PRE_AUTHORIZED_CODE_API_BEARER_TOKEN: 'test-token',
@@ -36,7 +40,6 @@ describe('pre-authorized code grant', () => {
       tx_value: '12345',
       scope: 'openid',
     });
-    mockCalculateJwkThumbprint.mockResolvedValue('thumbprint');
 
     vi.stubGlobal(
       'fetch',
@@ -61,32 +64,70 @@ describe('pre-authorized code grant', () => {
 
   it('issues an access token for a valid pre-authorized grant request', async () => {
     const { createApp } = await import('../../src/app');
-    const { app } = createApp();
+    const { app, provider } = createApp();
+    const proof = await createProof(provider.issuer + '/token');
 
     const res = await request(app)
       .post('/token')
+      .set('Host', 'as.example.test')
       .type('form')
-      .set('DPoP', 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0')
+      .set('DPoP', proof)
       .send({
         grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
         'pre-authorized_code': 'test-code',
         tx_code: '12345',
       });
 
-    expect(res.status).toBe(200);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.access_token).toBeDefined();
-    expect(res.body.token_type).toBe('Bearer');
+    expect(res.body.token_type).toBe('DPoP');
     expect(mockConsumePreAuthorizedCode).toHaveBeenCalledWith('test-code', '12345');
+
+    const replay = await request(app)
+      .post('/token')
+      .set('Host', 'as.example.test')
+      .type('form')
+      .set('DPoP', proof)
+      .send({
+        grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
+        'pre-authorized_code': 'another-code',
+        tx_code: '12345',
+      });
+
+    expect(replay.status).toBe(400);
+    expect(replay.body.error).toBe('invalid_grant');
+    expect(mockConsumePreAuthorizedCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an invalid proof before consuming the code', async () => {
+    const { createApp } = await import('../../src/app');
+    const { app } = createApp();
+
+    const res = await request(app)
+      .post('/token')
+      .set('Host', 'as.example.test')
+      .type('form')
+      .set('DPoP', 'invalid-proof')
+      .send({
+        grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
+        'pre-authorized_code': 'test-code',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_dpop_proof');
+    expect(mockConsumePreAuthorizedCode).not.toHaveBeenCalled();
   });
 
   it('passes the pre-authorized code and transaction code to the issuer API', async () => {
     const { createApp } = await import('../../src/app');
-    const { app } = createApp();
+    const { app, provider } = createApp();
+    const proof = await createProof(provider.issuer + '/token');
 
     await request(app)
       .post('/token')
+      .set('Host', 'as.example.test')
       .type('form')
-      .set('DPoP', 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0')
+      .set('DPoP', proof)
       .send({
         grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
         'pre-authorized_code': 'another-code',

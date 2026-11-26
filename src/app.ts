@@ -76,6 +76,7 @@ export function createApp() {
     },
     features: {
       devInteractions: { enabled: false },
+      dPoP: { enabled: true, allowReplay: false },
       introspection: {
         enabled: true,
         allowedPolicy: introspectionAllowedPolicy,
