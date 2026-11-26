@@ -198,6 +198,7 @@ describe('attestation client authentication through the AS', () => {
     const response = await tokenRequest(wia, await pop(nextChallenge));
     expect(response.status).toBe(200);
     expect(response.body.access_token).toEqual(expect.any(String));
+    expect(response.body.token_type).toBe('DPoP');
     expect(consumeCode).toHaveBeenCalledOnce();
     const accessToken = await provider.AccessToken.find(response.body.access_token);
     expect(accessToken?.clientId).toBe(clientId);

@@ -16,12 +16,16 @@ import {
 import { dataStoreClient } from './stores/dataStoreClient';
 import { createOidcValkeyAdapter } from './stores/OidcValkeyAdapter';
 import preAuthorizedCodeHandler from './oid4vci/preAuthorizedCodeHandler';
+import { loadAttestationClientAuthenticationProfile } from './services/attestationBasedClientAuthentication';
 import {
   getAttestationSignaturePublicKey,
   assertAttestationJwtAndPop,
 } from './services/attestationBasedClientAuthenticationService';
 
 export function createApp() {
+  const { preAuthorizedGrant } = loadAttestationClientAuthenticationProfile(
+    config.openid4vcProfile,
+  );
   const app = express();
   app.set('trust proxy', true);
   const authenticator = loadAuthenticator(config.authenticator);
@@ -65,7 +69,8 @@ export function createApp() {
     discovery: {
       ...(config.preAuthorizedCredentialIssuance
         ? {
-            'pre-authorized_grant_anonymous_access_supported': true,
+            'pre-authorized_grant_anonymous_access_supported':
+              !preAuthorizedGrant.requireWalletAttestation,
           }
         : {}),
     },

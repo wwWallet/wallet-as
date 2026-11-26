@@ -5,6 +5,7 @@ import type { AttestationClientAuthenticationProfile } from './types';
 
 export const OpenID4VCIProfile: AttestationClientAuthenticationProfile = {
   id: 'DEFAULT',
+  preAuthorizedGrant: { requireWalletAttestation: false, requireDpop: false },
   async validate({ attestation }) {
     await validateRevocationStatus(attestation);
   },

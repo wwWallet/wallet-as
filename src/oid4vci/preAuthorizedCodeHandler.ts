@@ -1,4 +1,6 @@
-import { calculateJwkThumbprint, type JWK } from 'jose';
+import validateDpop, { checkDpopReplay } from 'oidc-provider/lib/helpers/validate_dpop.js';
+import config from '../config';
+import { loadAttestationClientAuthenticationProfile } from '../services/attestationBasedClientAuthentication';
 import { errors, type TokenEndpointGrantContext } from 'oidc-provider';
 import {
   consumePreAuthorizedCode,
@@ -15,6 +17,22 @@ export default async function preAuthorizedCodeHandler(
 ) {
   const { provider, params } = ctx.oidc;
 
+  const client = ctx.oidc.client;
+  const { preAuthorizedGrant } = loadAttestationClientAuthenticationProfile(
+    config.openid4vcProfile,
+  );
+  if (preAuthorizedGrant.requireWalletAttestation && !ctx.oidc.clientAttestation) {
+    throw new errors.InvalidClient('Wallet Attestation is required for pre-authorized issuance');
+  }
+
+  const dpop = await validateDpop(provider, ctx);
+  if (!dpop && (preAuthorizedGrant.requireDpop || client.dpopBoundAccessTokens)) {
+    throw new errors.InvalidDpopProof('DPoP proof is required');
+  }
+  if (dpop) {
+    await checkDpopReplay(provider, ctx, dpop, client.clientId);
+  }
+
   const pre_authorized_code = params['pre-authorized_code'];
   const tx_code = params['tx_code'];
 
@@ -27,11 +45,6 @@ export default async function preAuthorizedCodeHandler(
   const consumedGrant = grant as PreAuthorizedCodeStoreItem;
 
   validatePreAuthorizedCodeGrant(consumedGrant, tx_code);
-
-  const client = ctx.oidc.client ?? (await provider.Client.find('__pre-authorized_code_client__'));
-  if (!client) {
-    throw new errors.InvalidClient('Could not find pre-authorized_code client');
-  }
 
   const scope = consumedGrant.scope;
   if (!scope) {
@@ -50,34 +63,18 @@ export default async function preAuthorizedCodeHandler(
     gty: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
   } as ConstructorParameters<typeof provider.AccessToken>[0]);
 
-  const { jwk } = decodeHeader(ctx.request.header.dpop as string);
-  const jkt = await calculateJwkThumbprint(jwk);
-  token.setThumbprint('jkt', jkt);
-
-  const accessToken = await token.save();
-
-  const rt = new provider.RefreshToken({
-    accountId,
-    client,
-    scope,
-  } as ConstructorParameters<typeof provider.RefreshToken>[0]);
-
-  const refreshToken = await rt.save();
+  if (dpop) {
+    token.setThumbprint('jkt', dpop.thumbprint);
+  }
 
   ctx.body = {
-    access_token: accessToken,
-    token_type: 'Bearer',
+    access_token: await token.save(),
+    token_type: dpop ? 'DPoP' : 'Bearer',
     expires_in: token.expiration,
-    refresh_token: refreshToken,
   };
 }
 
-function decodeHeader(jwt: string): { jwk: JWK } {
-  const [header] = jwt.split('.');
-  return JSON.parse(Buffer.from(header, 'base64url').toString('utf8')) as { jwk: JWK };
-}
-
-async function validatePreAuthorizedCodeGrant(
+function validatePreAuthorizedCodeGrant(
   grant: PreAuthorizedCodeStoreItem,
   txCodeReceived?: string | number,
 ) {

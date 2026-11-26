@@ -28,6 +28,7 @@ export type WeBuildAttestationPayload = z.infer<typeof weBuildAttestationPayload
 
 export const WeBuildProfile: AttestationClientAuthenticationProfile = {
   id: 'WEBUILD',
+  preAuthorizedGrant: { requireWalletAttestation: true, requireDpop: true },
   async validate({ attestation }) {
     const payload = weBuildAttestationPayloadSchema.safeParse(attestation.payload);
     if (!payload.success) {
