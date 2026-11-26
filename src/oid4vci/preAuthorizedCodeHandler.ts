@@ -1,8 +1,6 @@
 import { errors, type TokenEndpointGrantContext } from 'oidc-provider';
-import {
-  consumePreAuthorizedCode,
-  type PreAuthorizedCodeStoreItem,
-} from '../services/preAuthorizedCodeService';
+import validateDpop, { checkDpopReplay } from 'oidc-provider/lib/helpers/validate_dpop.js';
+import { consumePreAuthorizedCode } from '../services/preAuthorizedCodeService';
 
 type PreAuthorizedCodeGrantParams = {
   'pre-authorized_code': string;
@@ -10,23 +8,6 @@ type PreAuthorizedCodeGrantParams = {
 };
 
 type GrantContext = TokenEndpointGrantContext<PreAuthorizedCodeGrantParams>;
-type DpopProof = { thumbprint: string; jti: string };
-
-// Custom grants use the same DPoP helpers as oidc-provider's built-in grants.
-const { default: validateDpop, checkDpopReplay } =
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('oidc-provider/lib/helpers/validate_dpop.js') as {
-    default: (
-      provider: GrantContext['oidc']['provider'],
-      ctx: GrantContext,
-    ) => Promise<DpopProof | undefined>;
-    checkDpopReplay: (
-      provider: GrantContext['oidc']['provider'],
-      ctx: GrantContext,
-      proof: DpopProof,
-      clientId: string,
-    ) => Promise<void>;
-  };
 
 export default async function preAuthorizedCodeHandler(ctx: GrantContext) {
   const { provider, params } = ctx.oidc;
@@ -47,21 +28,17 @@ export default async function preAuthorizedCodeHandler(ctx: GrantContext) {
 
   const grant = await consumePreAuthorizedCode(pre_authorized_code, tx_code);
 
-  if ('error' in grant && grant.error) {
+  if ('error' in grant) {
     console.log(`Error consuming pre-authorized code: ${grant.error_description}`);
     throw new errors.InvalidRequest(grant.error);
   }
-  const consumedGrant = grant as PreAuthorizedCodeStoreItem;
-
-  validatePreAuthorizedCodeGrant(consumedGrant, tx_code);
-
-  const scope = consumedGrant.scope;
-  if (!scope) {
+  const scope = grant.scope;
+  if (typeof scope !== 'string' || !scope.trim()) {
     throw new errors.InvalidGrant('Could not resolve scope from grant.');
   }
 
-  const accountId = consumedGrant.account_id;
-  if (!accountId) {
+  const accountId = grant.account_id;
+  if (typeof accountId !== 'string' || !accountId.trim()) {
     throw new errors.AccessDenied('invalid account_id');
   }
 
@@ -91,37 +68,4 @@ export default async function preAuthorizedCodeHandler(ctx: GrantContext) {
     expires_in: token.expiration,
     refresh_token: refreshToken,
   };
-}
-
-async function validatePreAuthorizedCodeGrant(
-  grant: PreAuthorizedCodeStoreItem,
-  txCodeReceived?: string | number,
-) {
-  if (!grant) {
-    throw new errors.InvalidGrant('unknown pre-authorized code');
-  }
-
-  const expectedTxCodeStructure = grant?.tx_code;
-  const expectedTxCodeValue = grant?.tx_value;
-  const expectedExpDateMs = grant?.exp;
-
-  if (expectedExpDateMs && expectedExpDateMs < Date.now()) {
-    throw new errors.InvalidGrant('pre-authorized code has expired');
-  }
-
-  if (expectedTxCodeStructure) {
-    if (!txCodeReceived) {
-      throw new errors.InvalidRequest('tx_code required');
-    }
-
-    const txCodeValidationResult = String(txCodeReceived) === String(expectedTxCodeValue);
-
-    if (txCodeValidationResult === false) {
-      throw new errors.InvalidGrant('invalid tx_code');
-    }
-  }
-
-  if (!expectedTxCodeStructure && txCodeReceived) {
-    throw new errors.InvalidRequest('server does not expect tx_code');
-  }
 }

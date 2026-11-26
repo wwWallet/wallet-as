@@ -118,12 +118,13 @@ describe('pre-authorized code grant', () => {
     expect(mockConsumePreAuthorizedCode).not.toHaveBeenCalled();
   });
 
-  it('passes the pre-authorized code and transaction code to the issuer API', async () => {
+  it('rejects an issuer error after forwarding the code and transaction code', async () => {
+    mockConsumePreAuthorizedCode.mockResolvedValueOnce({ error: 'invalid_grant' });
     const { createApp } = await import('../../src/app');
     const { app, provider } = createApp();
     const proof = await createProof(provider.issuer + '/token');
 
-    await request(app)
+    const res = await request(app)
       .post('/token')
       .set('Host', 'as.example.test')
       .type('form')
@@ -134,6 +135,8 @@ describe('pre-authorized code grant', () => {
         tx_code: '12345',
       });
 
+    expect(res.status).toBe(400);
+    expect(res.body.access_token).toBeUndefined();
     expect(mockConsumePreAuthorizedCode).toHaveBeenLastCalledWith('another-code', '12345');
   });
 });

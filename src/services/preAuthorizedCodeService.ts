@@ -30,10 +30,13 @@ export async function consumePreAuthorizedCode(
     }),
   });
 
-  if (!grantResponse) {
-    throw new Error('Requested pre-authorized code is invalid.');
+  const responseBody: unknown = await grantResponse.json();
+  if (
+    !responseBody ||
+    typeof responseBody !== 'object' ||
+    (!grantResponse.ok && !('error' in responseBody))
+  ) {
+    return { error: 'Invalid response from the pre-authorized code API.' };
   }
-
-  const responseBody = await grantResponse.json();
   return responseBody as PreAuthorizedCodeStoreItem | PreAuthorizedCodeError;
 }
