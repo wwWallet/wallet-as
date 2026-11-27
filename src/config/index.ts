@@ -171,8 +171,11 @@ if (statusListAllowedOrigins.length === 0) {
     'WARNING: STATUS_LIST_ALLOWED_ORIGINS is empty; status lists are unavailable for this deployment.',
   );
 }
+const pidAuthScopeBlocklist =
+  process.env.PID_AUTH_BLOCKED_SCOPES?.trim() || 'pid:sd_jwt_dc,pid:mso_mdoc';
 
 export default {
+  displayName: process.env.DISPLAY_NAME?.trim() || 'Wallet AS',
   serviceUrl: serviceUrl,
   basePath: basePath,
   walletUrl: process.env.WALLET_URL || 'http://localhost:3000',
@@ -213,4 +216,8 @@ export default {
   abcaChallengeSecret,
   openid4vcProfile,
   statusListAllowedOrigins,
+  pidAuthBlockedScopes: pidAuthScopeBlocklist
+    .split(',')
+    .map((scope) => scope.trim())
+    .filter(Boolean),
 };
