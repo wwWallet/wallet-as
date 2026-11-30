@@ -47,6 +47,10 @@ jobs:
       - name: Prepare environment and keys
         run: |
           cp .env.template .env
+          sed -i \
+            -e "s/^ABCA_CHALLENGE_SECRET=.*/ABCA_CHALLENGE_SECRET=$(openssl rand -hex 32)/" \
+            -e "s/^DPOP_NONCE_SECRET=.*/DPOP_NONCE_SECRET=$(openssl rand -hex 16)/" \
+            .env
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
             -keyout keys/pem.key -out keys/pem.crt -days 1 \
             -subj "/CN=wallet-as-ci" -addext "subjectAltName=DNS:localhost"
