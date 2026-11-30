@@ -51,7 +51,7 @@ Environment variables and how they are used:
 | `AUTH_BROKER_SKIP_LOGOUT`     | Skip external IdP logout even if IdP supports it in metadata in `auth-broker` callback flow.                  | Optional; set to `true` when logout should be skipped.                                                                                                                                          |
 | `ABCA_CHALLENGE_SECRET`       | Shared secret for Attestation-Based Client Authentication challenges.                                         | Required: exactly 64 hexadecimal characters encoding 32 random bytes. `yarn setup` in the parent repo generates a random one. Otherwise, use `openssl rand -hex 32` to generate a random value. |
 | `DPOP_NONCE_SECRET`           | Shared secret used to generate and validate DPoP nonces.                                                      | Required: at least 32 characters. `yarn setup` in the parent repo generates a random one. Otherwise, use `openssl rand -hex 16` to generate a random value.                                     |
-| `STATUS_LIST_ALLOWED_ORIGINS` | Comma-separated trusted origins for attestation status list requests in both profiles.                        | Required at startup only when `OPENID4VC_PROFILE=WEBUILD`. HTTPS required; HTTP loopback allowed outside production.                                                                            |
+| `STATUS_LIST_ALLOWED_ORIGINS` | Comma-separated trusted HTTP or HTTPS origins for attestation status-list requests.                           | Required at startup for `WEBUILD`. Configure it in `DEFAULT` when clients send status-bearing attestations.                                                                                     |
 
 ### Profiles
 
@@ -113,46 +113,3 @@ Omit `--all-files` to check only staged files. The first run installs the pinned
 - Auto-fixers run (e.g. add final newlines).
 - After the auto-fixers, editorconfig-checker validates staged files.
 - If violations remain, fix them manually until the commit passes.
-
-The `DEFAULT` attestation profile accepts an absent `status` claim. When present,
-`status.status_list` must reference a valid JWT status list signed by the attestation
-signing key. Requests use `STATUS_LIST_ALLOWED_ORIGINS` in both profiles;
-configure it when using status-bearing attestations under `DEFAULT`. Malformed or
-unsupported status mechanisms and failed status checks reject authentication.
-
-To verify manually, authenticate under `DEFAULT` with no `status` claim, then with
-an allowed status-list reference pointing to a valid entry. Both should succeed.
-Change that entry to revoked and retry: authentication should fail. Under `WEBUILD`,
-removing `client_status` should continue to fail.
-
-Attestation freshness under `DEFAULT` relies on the signed `exp` validated by
-`oidc-provider`. `ABCA_CLIENT_ATTESTATION_MAX_AGE` has been removed and is no longer
-used. Unexpired attestations older than 24 hours or with more than 24 hours of
-remaining validity are accepted if all other checks pass. `ABCA_CLIENT_ATTESTATION_POP_MAX_AGE` has also been removed; proof freshness
-and replay protection are enforced by `oidc-provider` using server challenges
-(standalone PoP) or nonces (combined DPoP mode). WE BUILD requires `iat` and a WIA lifetime below 24 hours; the AS never rewrites the signed expiration.
-
-Manual verification: authenticate under `DEFAULT` with a trusted attestation
-issued more than 24 hours ago that is still unexpired; it should succeed with a
-fresh proof. Repeat with an expiration beyond the provider's clock tolerance in
-the past; authentication should fail.
-
-WE BUILD permits separate keys for the attestation PoP and DPoP. In combined DPoP
-mode, `oidc-provider` still requires the DPoP key to match the attestation key.
-To verify manually, authenticate with a valid standalone attestation PoP and a
-DPoP proof using another key: this should succeed. The custom pre-authorized-code handler currently decodes DPoP without calling
-provider validation; full DPoP validation on that path requires a separate fix.
-
-WE BUILD payload validation and specification scope are documented in
-[the WIA schema notes](docs/webuild-wia-schema.md).
-
-`STATUS_LIST_ALLOWED_ORIGINS` replaces `WEBUILD_ABCA_STATUS_LIST_ALLOWED_ORIGINS`;
-rename the variable in existing deployments (the old name is no longer read).
-Configuration is validated and normalized at startup for both profiles. Production
-requires HTTPS and rejects localhost and loopback origins, including HTTPS ones.
-An empty list is fatal for WEBUILD and warns for DEFAULT; DEFAULT attestations
-without status can still authenticate, while status-bearing attestations fail.
-
-Manual verification: start with an empty allowlist under DEFAULT and observe the
-warning; switch to WEBUILD and observe startup failure. In production, an HTTP or
-HTTPS localhost origin must fail startup. An external HTTPS origin should load.

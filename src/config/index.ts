@@ -112,6 +112,18 @@ function loadOAuth2Clients(): oidc.ClientMetadata[] {
   return clientsSchema.parse(parsed) as oidc.ClientMetadata[];
 }
 
+function validateRemoteUrl(value: string): URL | null {
+  const url = URL.parse(value);
+  if (url?.protocol === 'http:' || url?.protocol === 'https:') {
+    return url;
+  }
+  return null;
+}
+
+function isOriginOnly(url: URL): boolean {
+  return url.pathname === '/' && !url.username && !url.password && !url.search && !url.hash;
+}
+
 const abcaChallengeSecretHex = process.env.ABCA_CHALLENGE_SECRET;
 if (
   !abcaChallengeSecretHex ||
@@ -133,34 +145,12 @@ const statusListAllowedOrigins = (process.env.STATUS_LIST_ALLOWED_ORIGINS || '')
   .map((origin) => origin.trim())
   .filter(Boolean)
   .map((origin) => {
-    try {
-      const url = new URL(origin);
-      const hostname = url.hostname.toLowerCase().replace(/\.$/, '');
-      const loopback =
-        hostname === 'localhost' ||
-        hostname.endsWith('.localhost') ||
-        /^127\./.test(hostname) ||
-        hostname === '[::1]';
-      const production = process.env.NODE_ENV === 'production';
-      if (
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        url.pathname !== '/' ||
-        (production
-          ? url.protocol !== 'https:' || loopback
-          : url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback))
-      ) {
-        throw new Error('invalid origin');
-      }
-      return url.origin;
-    } catch {
-      console.error(
-        'FATAL: STATUS_LIST_ALLOWED_ORIGINS must contain valid origins; production requires HTTPS and forbids localhost and loopback addresses. HTTP loopback is allowed outside production.',
-      );
+    const url = validateRemoteUrl(origin);
+    if (!url || !isOriginOnly(url)) {
+      console.error('FATAL: STATUS_LIST_ALLOWED_ORIGINS must contain valid HTTP or HTTPS origins.');
       process.exit(1);
     }
+    return url.origin;
   });
 if (statusListAllowedOrigins.length === 0) {
   if (openid4vcProfile === 'WEBUILD') {

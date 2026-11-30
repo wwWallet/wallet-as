@@ -238,36 +238,20 @@ describe('config', () => {
     });
   }
 
-  it.each(['DEFAULT', 'WEBUILD'])('validates production origins under %s', async (profile) => {
-    vi.stubEnv('OPENID4VC_PROFILE', profile);
-    for (const origin of [
-      'http://status.example',
-      'http://localhost',
-      'https://localhost',
-      'https://127.0.0.1',
-      'https://[::1]',
-      'https://LOCALHOST.',
-      'https://127.1',
-    ]) {
-      vi.stubEnv('STATUS_LIST_ALLOWED_ORIGINS', origin);
-      await expectFatalConfig(
-        loadProductionConfig,
-        /^FATAL: STATUS_LIST_ALLOWED_ORIGINS must contain valid origins/,
+  it.each(['DEFAULT', 'WEBUILD'])(
+    'normalizes trusted production origins under %s',
+    async (profile) => {
+      vi.stubEnv('OPENID4VC_PROFILE', profile);
+      vi.stubEnv(
+        'STATUS_LIST_ALLOWED_ORIGINS',
+        ' https://STATUS.example:443/ , http://status.internal, https://localhost, http://127.1, http://[::1]',
       );
-    }
-    vi.stubEnv('STATUS_LIST_ALLOWED_ORIGINS', ' https://STATUS.example:443/ ');
-    expect((await loadProductionConfig()).default.statusListAllowedOrigins).toEqual([
-      'https://status.example',
-    ]);
-  });
-
-  it.each(['http://localhost:8002', 'http://127.0.0.1:8002', 'http://[::1]:8002'])(
-    'permits HTTP loopback outside production: %s',
-    async (origin) => {
-      vi.stubEnv('NODE_ENV', 'development');
-      vi.stubEnv('STATUS_LIST_ALLOWED_ORIGINS', origin);
-      expect((await importConfigFromTempProject([])).default.statusListAllowedOrigins).toEqual([
-        origin,
+      expect((await loadProductionConfig()).default.statusListAllowedOrigins).toEqual([
+        'https://status.example',
+        'http://status.internal',
+        'https://localhost',
+        'http://127.0.0.1',
+        'http://[::1]',
       ]);
     },
   );
@@ -279,13 +263,12 @@ describe('config', () => {
     'https://status.example?query',
     'https://status.example#fragment',
     'ftp://status.example',
-    'http://status.example',
   ])('rejects invalid status origins at startup: %s', async (origin) => {
     vi.stubEnv('NODE_ENV', 'development');
     vi.stubEnv('STATUS_LIST_ALLOWED_ORIGINS', origin);
     await expectFatalConfig(
       () => importConfigFromTempProject([]),
-      /^FATAL: STATUS_LIST_ALLOWED_ORIGINS must contain valid origins/,
+      'FATAL: STATUS_LIST_ALLOWED_ORIGINS must contain valid HTTP or HTTPS origins.',
     );
   });
 
