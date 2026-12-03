@@ -1,11 +1,11 @@
 import express from 'express';
+import config from './config';
 import path from 'path';
 import * as oidc from 'oidc-provider';
 import interactions from './routes/interactions';
 import { DemoAccountSource } from './account/DemoAccountSource';
 import { FileAccountSource } from './account/FileAccountSource';
 import { introspectionAllowedPolicy } from './util/introspectionHelpers';
-import config from './config';
 import { interactionPolicies } from './policies/interactionPolicies';
 import { issueRefreshToken } from './policies/issueRefreshToken';
 import { loadAuthenticator } from './authenticators';
@@ -16,9 +16,21 @@ import {
 import { dataStoreClient } from './stores/dataStoreClient';
 import { createOidcValkeyAdapter } from './stores/OidcValkeyAdapter';
 import preAuthorizedCodeHandler from './oid4vci/preAuthorizedCodeHandler';
+import {
+  HttpLoggerErrorMiddleware,
+  HttpLoggerMiddleware,
+} from './middlewares/httpLogger.middleware';
+import { logger } from './logger';
+
+const log = logger.child({ module: 'App' });
 
 export function createApp() {
   const app = express();
+
+  if (config.logHttp) {
+    app.use(HttpLoggerMiddleware);
+  }
+
   app.set('trust proxy', true);
   const authenticator = loadAuthenticator(config.authenticator);
   // Keep templates alongside source for both ts-node and compiled runs.
@@ -38,7 +50,7 @@ export function createApp() {
   const oidClients: oidc.ClientMetadata[] = [...config.oidClients];
 
   if (config.introspectionClient && config.introspectionClientSecret) {
-    console.log('Adding introspection client');
+    log.info('Adding introspection client');
     oidClients.push({
       client_id: config.introspectionClient,
       client_secret: config.introspectionClientSecret,
@@ -161,6 +173,10 @@ export function createApp() {
   routesRoot.use(provider.callback());
   app.use(config.basePath || '/', routesRoot);
 
+  if (config.logHttp) {
+    app.use(HttpLoggerErrorMiddleware);
+  }
+
   return { app, provider };
 }
 
@@ -168,6 +184,6 @@ if (require.main === module) {
   const { app } = createApp();
   const port = process.env.PORT || 6060;
   app.listen(port, () => {
-    console.log(`Server listening on http://localhost:${port}`);
+    log.info(`Server listening on http://localhost:${port}`);
   });
 }

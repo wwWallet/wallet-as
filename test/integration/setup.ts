@@ -15,8 +15,6 @@ export default async function setup() {
   process.env.DATA_STORE_PORT = String(valkeyContainer.getMappedPort(VALKEY_PORT));
   process.env.DATA_STORE_PASSWORD = VALKEY_PASSWORD;
 
-  console.log(`Valkey started on ${process.env.VALKEY_HOST}:${process.env.VALKEY_PORT}`);
-
   return async () => {
     await valkeyContainer.stop();
   };

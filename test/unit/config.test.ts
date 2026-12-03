@@ -3,6 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
+const { fatal } = vi.hoisted(() => ({ fatal: vi.fn() }));
+
+vi.mock('../../src/logger', () => ({
+  logger: { child: () => ({ fatal, warn: vi.fn() }) },
+}));
+
 describe('config', () => {
   const originalCwd = process.cwd();
 
@@ -137,29 +143,55 @@ describe('config', () => {
     ).rejects.toThrow(/redirect_uris/);
   });
 
+  it('logs malformed JWKS without including the file contents', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-as-jwks-'));
+    const jwksPath = path.join(tempDir, 'oidc.jwks.json');
+    vi.stubEnv('OIDC_JWKS_PATH', jwksPath);
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`process.exit:${code}`);
+    });
+    fatal.mockClear();
+    vi.resetModules();
+
+    try {
+      fs.writeFileSync(jwksPath, 'synthetic-key-material', 'utf-8');
+      await expect(import('../../src/config')).rejects.toThrow('process.exit:1');
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(fatal).toHaveBeenCalledExactlyOnceWith({ jwksPath }, 'Failed to load OIDC JWKS');
+    } finally {
+      exitSpy.mockRestore();
+      vi.unstubAllEnvs();
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('does not allow production builds to use an insecure Data Store', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-as-jwks-'));
+    const jwksPath = path.join(tempDir, 'oidc.jwks.json');
     const originalEnv = process.env;
     process.env = {
       ...originalEnv,
       NODE_ENV: 'production',
+      OIDC_JWKS_PATH: jwksPath,
       DATA_STORE_PASSWORD: undefined,
     };
 
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number) => {
       throw new Error(`process.exit:${code}`);
     });
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
+    fatal.mockClear();
     vi.resetModules();
 
     try {
+      // Config only checks that the JWKS contains at least one entry.
+      fs.writeFileSync(jwksPath, JSON.stringify({ keys: [{}] }), 'utf-8');
       await expect(import('../../src/config')).rejects.toThrow('process.exit:1');
       expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(consoleSpy).toHaveBeenCalledWith('FATAL: Insecure data store found in production.');
+      expect(fatal).toHaveBeenCalledExactlyOnceWith('Insecure data store found in production.');
     } finally {
       process.env = originalEnv;
       exitSpy.mockRestore();
-      consoleSpy.mockRestore();
+      fs.rmSync(tempDir, { recursive: true, force: true });
     }
   });
 });
