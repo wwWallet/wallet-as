@@ -1,4 +1,4 @@
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import config from './config';
 import path from 'path';
 import * as oidc from 'oidc-provider';
@@ -21,8 +21,12 @@ import {
   HttpLoggerMiddleware,
 } from './middlewares/httpLogger.middleware';
 import { logger } from './logger';
-
 const log = logger.child({ module: 'App' });
+const providerLog = logger.child({ module: 'OIDCProvider' });
+
+function isErrorStatus(status: unknown): status is number {
+  return typeof status === 'number' && Number.isInteger(status) && status >= 400 && status <= 599;
+}
 
 export function createApp() {
   const app = express();
@@ -140,6 +144,16 @@ export function createApp() {
       return issuerState ? { issuer_state: issuerState } : undefined;
     },
   });
+  provider.on('server_error', () => {
+    providerLog.error('OIDC provider request failed');
+  });
+  // The provider typings overload on() for OIDC events and omit Koa's error event.
+  const koaEvents: NodeJS.EventEmitter = provider;
+  koaEvents.on('error', (err: Error & { status?: number; expose?: boolean }) => {
+    if (err.status !== 404 && !err.expose) {
+      providerLog.error('OIDC provider middleware failed');
+    }
+  });
   provider.on('authorization_code.saved', (authorizationCode) => {
     const issuerState = oidc.Provider.ctx?.oidc.params?.issuer_state;
     void saveIssuerStateForAuthorizationCode(authorizationCode.jti, issuerState);
@@ -177,13 +191,75 @@ export function createApp() {
     app.use(HttpLoggerErrorMiddleware);
   }
 
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    let errorStatus: number | undefined;
+    let headers: unknown;
+    if (typeof err === 'object' && err !== null) {
+      if ('status' in err && isErrorStatus(err.status)) {
+        errorStatus = err.status;
+      } else if ('statusCode' in err && isErrorStatus(err.statusCode)) {
+        errorStatus = err.statusCode;
+      }
+
+      if ('headers' in err) {
+        headers = err.headers;
+      }
+    }
+
+    let status = 500;
+    if (errorStatus !== undefined) {
+      status = errorStatus;
+    } else if (isErrorStatus(res.statusCode)) {
+      status = res.statusCode;
+    }
+
+    if (res.headersSent || status >= 500) {
+      log.error({ status }, 'Express request failed');
+    } else {
+      log.warn({ status }, 'Express request failed');
+    }
+
+    if (res.headersSent) {
+      // A response is already underway. Close it so the client sees the interruption.
+      res.destroy();
+      return;
+    }
+
+    res.removeHeader('Content-Encoding');
+    res.removeHeader('Content-Language');
+    res.removeHeader('Content-Range');
+
+    if (errorStatus !== undefined && typeof headers === 'object' && headers !== null) {
+      res.set(headers as Record<string, string | string[]>);
+    }
+
+    res.set('Content-Security-Policy', "default-src 'none'");
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.sendStatus(status);
+  });
+
   return { app, provider };
 }
 
 if (require.main === module) {
+  process.on('unhandledRejection', (reason) => {
+    log.fatal({ err: reason }, 'Unhandled promise rejection, exiting');
+    logger.flush(() => process.exit(1));
+  });
+
+  process.on('uncaughtException', (err) => {
+    log.fatal({ err }, 'Uncaught exception, exiting');
+    logger.flush(() => process.exit(1));
+  });
+
   const { app } = createApp();
   const port = process.env.PORT || 6060;
-  app.listen(port, () => {
-    log.info(`Server listening on http://localhost:${port}`);
+  app.listen(port, (err?: Error) => {
+    if (err) {
+      log.fatal({ err }, 'Server failed to bind, exiting');
+      logger.flush(() => process.exit(1));
+      return;
+    }
+    log.info({ url: config.serviceUrl, port }, `Server listening`);
   });
 }
