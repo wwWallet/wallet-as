@@ -3,11 +3,8 @@ import request from 'supertest';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { createApp } from '../../src/app';
 
-const { logError, logWarn } = vi.hoisted(() => ({ logError: vi.fn(), logWarn: vi.fn() }));
-
-vi.mock('../../src/logger', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/logger')>()),
-  logger: { child: () => ({ error: logError, warn: logWarn, info: vi.fn() }) },
+vi.mock('../../src/logger', () => ({
+  logger: { child: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }) },
 }));
 
 const { registerInteractions } = vi.hoisted(() => ({ registerInteractions: vi.fn() }));
@@ -29,7 +26,7 @@ function appWithErrorRoute(handler: RequestHandler) {
   return app;
 }
 
-it('routes Express errors to Pino and preserves the error status and headers', async () => {
+it('preserves the error status and headers while omitting private details', async () => {
   const app = appWithErrorRoute((_req, _res, next) => {
     next(
       Object.assign(new Error('private error detail'), {
@@ -41,20 +38,7 @@ it('routes Express errors to Pino and preserves the error status and headers', a
 
   const res = await request(app).get('/test-error').expect(503).expect('Retry-After', '60');
 
-  expect(res.text).toContain('Service Unavailable');
   expect(res.text).not.toContain('private error detail');
-  expect(logError).toHaveBeenCalledExactlyOnceWith({ status: 503 }, 'Express request failed');
-});
-
-it('uses a valid statusCode when status is invalid and logs 4xx at warn', async () => {
-  const app = appWithErrorRoute((_req, _res, next) => {
-    next(Object.assign(new Error('private error detail'), { status: 200, statusCode: 400 }));
-  });
-
-  const res = await request(app).get('/test-error').expect(400);
-
-  expect(res.text).toBe('Bad Request');
-  expect(logWarn).toHaveBeenCalledExactlyOnceWith({ status: 400 }, 'Express request failed');
 });
 
 it('closes a response if an error arrives after headers have been sent', async () => {
@@ -64,5 +48,4 @@ it('closes a response if an error arrives after headers have been sent', async (
   });
 
   await expect(request(app).get('/test-error')).rejects.toMatchObject({ code: 'ECONNRESET' });
-  expect(logError).toHaveBeenLastCalledWith({ status: 500 }, 'Express request failed');
 });

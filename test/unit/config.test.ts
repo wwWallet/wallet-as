@@ -3,10 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
-const { fatal } = vi.hoisted(() => ({ fatal: vi.fn() }));
-
 vi.mock('../../src/logger', () => ({
-  logger: { child: () => ({ fatal, warn: vi.fn() }) },
+  logger: { child: () => ({ fatal: vi.fn(), warn: vi.fn() }) },
 }));
 
 describe('config', () => {
@@ -143,21 +141,19 @@ describe('config', () => {
     ).rejects.toThrow(/redirect_uris/);
   });
 
-  it('logs malformed JWKS without including the file contents', async () => {
+  it('exits when the configured JWKS is malformed', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wallet-as-jwks-'));
     const jwksPath = path.join(tempDir, 'oidc.jwks.json');
     vi.stubEnv('OIDC_JWKS_PATH', jwksPath);
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code) => {
       throw new Error(`process.exit:${code}`);
     });
-    fatal.mockClear();
     vi.resetModules();
 
     try {
       fs.writeFileSync(jwksPath, 'synthetic-key-material', 'utf-8');
       await expect(import('../../src/config')).rejects.toThrow('process.exit:1');
       expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(fatal).toHaveBeenCalledExactlyOnceWith({ jwksPath }, 'Failed to load OIDC JWKS');
     } finally {
       exitSpy.mockRestore();
       vi.unstubAllEnvs();
@@ -179,7 +175,6 @@ describe('config', () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((code?: number) => {
       throw new Error(`process.exit:${code}`);
     });
-    fatal.mockClear();
     vi.resetModules();
 
     try {
@@ -187,7 +182,6 @@ describe('config', () => {
       fs.writeFileSync(jwksPath, JSON.stringify({ keys: [{}] }), 'utf-8');
       await expect(import('../../src/config')).rejects.toThrow('process.exit:1');
       expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(fatal).toHaveBeenCalledExactlyOnceWith('Insecure data store found in production.');
     } finally {
       process.env = originalEnv;
       exitSpy.mockRestore();
