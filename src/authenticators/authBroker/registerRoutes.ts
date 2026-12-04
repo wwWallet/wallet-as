@@ -5,6 +5,9 @@ import IAccountSource from '../../interfaces/IAccountSource';
 import * as openidClient from 'openid-client';
 import { DataStore } from '../../stores/DataStore';
 import { dataStoreClient } from '../../stores/dataStoreClient';
+import { logger } from '../../logger';
+
+const log = logger.child({ module: 'AuthBroker' });
 
 type PendingBrokerRequest = {
   state: string;
@@ -61,8 +64,8 @@ const logoutAndFinishUrl = (
         client_id: config.authBrokerClientId || '',
       })
       .toString();
-  } catch (e) {
-    console.error(e);
+  } catch {
+    log.warn('Failed to build broker logout URL. Continuing login without broker logout.');
     return finishUrl;
   }
 };

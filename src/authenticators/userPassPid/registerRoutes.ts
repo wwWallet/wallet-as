@@ -5,6 +5,9 @@ import { OpenID4VPService } from '../../services/OpenID4VPService';
 import { generateRandomIdentifier } from 'wallet-common';
 import IAccountSource from '../../interfaces/IAccountSource';
 import { isPidAuthAllowed } from '../../util/pidAuthEligibility';
+import { logger } from '../../logger';
+
+const log = logger.child({ module: 'UserPassPidAuthenticator' });
 
 const pidPresentationRequest = {
   id: 'PID',
@@ -136,7 +139,7 @@ export const registerUserPassPidRoutes = (
 
       const wwwalletOrigin = new URL(config.walletUrl).origin;
       const modifiedUrl = url.toString().replace('openid4vp://cb', wwwalletOrigin);
-      console.log('Redirecting to wallet with URL:', modifiedUrl);
+      log.info({ walletOrigin: wwwalletOrigin }, `Redirecting to wallet for PID authentication`);
       return res.redirect(modifiedUrl);
     } catch (err) {
       next(err);
