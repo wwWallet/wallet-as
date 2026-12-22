@@ -7,7 +7,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "DEBUG=oidc-provider:* ts-node-dev --respawn --transpile-only src/app.ts",
+    "dev": "concurrently -k -n Types,Runtime -c yellow,cyan \"yarn typecheck:watch\" \"yarn dev:runtime\"",
     "start": "node dist/app.js",
     "build": "tsc",
     "typecheck": "tsc --noEmit",
@@ -15,7 +15,9 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "test:unit": "vitest test/unit/*.test.ts",
-    "test:integration": "vitest test/integration/*.test.ts --config vitest.integration.config.ts"
+    "test:integration": "vitest test/integration/*.test.ts --config vitest.integration.config.ts",
+    "typecheck:watch": "tsc --noEmit --watch --preserveWatchOutput",
+    "dev:runtime": "DEBUG=oidc-provider:* tsx watch --clear-screen=false --include \"src/**/*.pug\" src/app.ts"
   },
   "author": "",
   "license": "BSD-2-Clause",
@@ -25,14 +27,14 @@
     "@types/node": "^24.10.2",
     "@types/oidc-provider": "^9.12.1",
     "@types/supertest": "^6.0.3",
+    "concurrently": "^10.0.6",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.8",
     "globals": "^16.0.0",
     "prettier": "^3.8.0",
     "supertest": "^7.3.0",
     "testcontainers": "^12.2.0",
-    "ts-node": "^10.9.2",
-    "ts-node-dev": "^2.0.0",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.53.0",
     "vite": "^8.3.7",
