@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type * as oidc from 'oidc-provider';
 import { z } from 'zod';
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const serviceUrl = process.env.SERVICE_URL || 'http://localhost:6060';
 const rawBasePath = process.env.BASE_PATH?.trim() || '';
