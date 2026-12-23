@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type * as oidc from 'oidc-provider';
 import { z } from 'zod';
-dotenv.config();
+dotenv.config({ quiet: true });
+
+import { logger } from '../logger';
+
+const log = logger.child({ module: 'Config' });
 
 const serviceUrl = process.env.SERVICE_URL || 'http://localhost:6060';
 const rawBasePath = process.env.BASE_PATH?.trim() || '';
@@ -21,17 +25,17 @@ try {
       JSON.parse(fs.readFileSync(resolvedOidcJwksPath, 'utf-8')),
     ) as oidc.JWKS;
   } else if (process.env.NODE_ENV === 'production') {
-    console.error(
-      `FATAL: OIDC JWKS file not found at '${oidcJwksPath}'. From the repository root, run ./scripts/gen-oidc-jwks.sh or set OIDC_JWKS_PATH.`,
+    log.fatal(
+      `OIDC JWKS file not found at '${oidcJwksPath}'. From the repository root, run ./scripts/gen-oidc-jwks.sh or set OIDC_JWKS_PATH.`,
     );
     process.exit(1);
   } else {
-    console.warn(
+    log.warn(
       `OIDC JWKS file not found at '${oidcJwksPath}'. wallet-as will use oidc-provider development signing keys.`,
     );
   }
-} catch (err) {
-  console.error(`FATAL: Failed to load OIDC JWKS from '${oidcJwksPath}':`, err);
+} catch {
+  log.fatal({ jwksPath: oidcJwksPath }, 'Failed to load OIDC JWKS');
   process.exit(1);
 }
 
@@ -40,7 +44,7 @@ const dataStorePort = Number(process.env.DATA_STORE_PORT) || 6379;
 const dataStorePassword = process.env.DATA_STORE_PASSWORD || null;
 
 if (process.env.NODE_ENV === 'production' && !dataStorePassword) {
-  console.error(`FATAL: Insecure data store found in production.`);
+  log.fatal(`Insecure data store found in production.`);
 
   process.exit(1);
 }
@@ -56,7 +60,10 @@ try {
       .filter((pem) => pem.trim().length > 0);
   }
 } catch (err) {
-  console.warn('Failed to load trusted root certificates:', err);
+  log.warn(
+    { err },
+    'Failed to load trusted root certificates for PID login. Continuing with an empty local trust list.',
+  );
   trustedRootCertificates = [];
 }
 
@@ -150,4 +157,5 @@ export default {
     .split(',')
     .map((scope) => scope.trim())
     .filter(Boolean),
+  logHttp: process.env.LOG_HTTP?.trim().toLowerCase() === 'true',
 };

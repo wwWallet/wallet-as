@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import Express from 'express';
 import Provider from 'oidc-provider';
 import IAccountSource from '../interfaces/IAccountSource';
@@ -5,6 +6,9 @@ import { createVctProviderFromEnv } from '../util/vctResolution';
 import { getConsentPreviewDataUri, type IssuerDisplay } from '../util/consentPreview';
 import { Authenticator } from '../authenticators';
 import { prependToPath, type CredentialConfigurationSupported } from 'wallet-common';
+import { logger } from '../logger';
+
+const log = logger.child({ module: 'Interactions' });
 
 export const DATA_URI_FALLBACK = '/images/fallback-credential.svg';
 
@@ -85,10 +89,11 @@ export default (
   app.get('/interaction/:uid', async (req, res, next) => {
     try {
       const interaction = await provider.interactionDetails(req, res);
-      const { uid, prompt, params, session } = interaction;
+      const { uid, prompt, params } = interaction;
 
       const client = await provider.Client.find(params.client_id as string);
-      console.log(uid, prompt, params, session, client);
+      const flow = createHash('sha256').update(uid).digest('hex').slice(0, 12);
+      log.debug({ flow, prompt: prompt.name }, 'Handling interaction');
       let issuerMetadata: IssuerMetadata | null = null;
       let credentialConfigs: Array<{
         scope: string;
@@ -132,7 +137,7 @@ export default (
                 });
             }
           } catch (err) {
-            console.error('Could not fetch issuer metadata:', err);
+            log.warn({ err }, 'Could not fetch issuer metadata');
           }
         }
       }
@@ -161,7 +166,7 @@ export default (
             });
             dataUri = preview.dataUri || DATA_URI_FALLBACK;
           } catch (error) {
-            console.warn('Could not generate AS consent credential preview:', error);
+            log.warn({ err: error }, 'Could not generate AS consent credential preview');
           }
 
           return res.render('consent', {

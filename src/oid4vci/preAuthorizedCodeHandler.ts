@@ -4,6 +4,9 @@ import {
   consumePreAuthorizedCode,
   type PreAuthorizedCodeStoreItem,
 } from '../services/preAuthorizedCodeService';
+import { logger } from '../logger';
+
+const log = logger.child({ module: 'PreAuthorizedCodeHandler' });
 
 type PreAuthorizedCodeGrantParams = {
   'pre-authorized_code': string;
@@ -21,7 +24,10 @@ export default async function preAuthorizedCodeHandler(
   const grant = await consumePreAuthorizedCode(pre_authorized_code, tx_code);
 
   if ('error' in grant && grant.error) {
-    console.log(`Error consuming pre-authorized code: ${grant.error_description}`);
+    log.error(
+      { err: grant.error_description ?? grant.error },
+      'Error consuming pre-authorized code',
+    );
     throw new errors.InvalidRequest(grant.error);
   }
   const consumedGrant = grant as PreAuthorizedCodeStoreItem;
